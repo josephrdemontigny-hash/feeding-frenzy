@@ -1,4 +1,4 @@
-/* Feeding Frenzy v4 - semi-realistic eat-and-grow fish game. Canvas 2D, no external assets. */
+/* Feeding Frenzy v2 - semi-realistic eat-and-grow fish game. Canvas 2D, no external assets. */
 (function () {
 'use strict';
 
@@ -1334,7 +1334,7 @@ function startLevel(i) {
   populate(true);
   S.screen = 'play'; S.paused = false;
   banner('Level ' + (i + 1), LEVELS[i].name, 2.2);
-  resetStick();
+  pointer.active = false;
 }
 function startEndless() {
   S.mode = 'endless'; S.level = 0; S.stage = 1; S.endlessStage = 0; S.growth = 0; S.goal = 10;
@@ -1345,7 +1345,7 @@ function startEndless() {
   populate(true);
   S.screen = 'play'; S.paused = false;
   banner('Endless', 'Grow as big as you can!', 2.2);
-  resetStick();
+  pointer.active = false;
 }
 function banner(a, b, t) { S.banner = { a, b, t, max: t }; }
 
@@ -1430,7 +1430,7 @@ function levelComplete() {
   S.livesBonus = livesBonus;
   S.screen = S.level === LEVELS.length - 1 ? 'win' : 'leveldone';
   Audio_.win();
-  resetStick();
+  pointer.active = false;
 }
 
 function hurt() {
@@ -1448,7 +1448,7 @@ function hurt() {
       if (S.newBest) { endlessBest = S.score; store.set('endlessBest', endlessBest); }
       S.screen = 'endlessover';
     } else S.screen = 'gameover';
-    resetStick();
+    pointer.active = false;
     return;
   }
   p.x = worldW() / 2; p.y = worldH() / 2; p.vx = 0; p.vy = 0;
@@ -1458,30 +1458,9 @@ function hurt() {
   banner('Ouch!', S.lives + (S.lives === 1 ? ' life left' : ' lives left'), 1.2);
 }
 
-// ---------- input: floating joystick ----------
-// The stick lives in CSS px. Touching down anywhere in the play area (not on a HUD button)
-// centres the base under the thumb; the knob follows the drag, clamped to the base radius.
-const STICK_R = 75;          // base radius, CSS px
-const STICK_DEAD = 0.18;     // dead zone fraction
-const STICK_DASH = 0.90;     // push past this fraction for the dash boost
-const stick = { active: false, id: null, ox: 0, oy: 0, kx: 0, ky: 0, x: 0, y: 0, mag: 0, dash: false };
-const keys = {};
-function resetStick() {
-  stick.active = false; stick.id = null; stick.kx = 0; stick.ky = 0; stick.x = 0; stick.y = 0; stick.mag = 0; stick.dash = false;
-}
-function moveKnob(cx, cy) {
-  let dx = cx - stick.ox, dy = cy - stick.oy;
-  const d = Math.hypot(dx, dy);
-  if (d > STICK_R) { dx = dx / d * STICK_R; dy = dy / d * STICK_R; }
-  stick.kx = dx; stick.ky = dy;
-  stick.mag = Math.min(1, d / STICK_R);
-  if (stick.mag > STICK_DEAD) {
-    const t = Math.pow((stick.mag - STICK_DEAD) / (1 - STICK_DEAD), 1.6);
-    const cd = Math.hypot(dx, dy) || 1; // dx, dy are clamped, so normalise by their own length
-    stick.x = dx / cd * t; stick.y = dy / cd * t;
-  } else { stick.x = 0; stick.y = 0; }
-  stick.dash = stick.mag >= STICK_DASH;
-}
+// ---------- input ----------
+const pointer = { active: false, x: 0, y: 0, id: null };
+function toWorld(cx, cy) { return { x: cx / U, y: cy / U }; }
 
 function hitButton(cx, cy) {
   for (let i = S.buttons.length - 1; i >= 0; i--) {
@@ -1495,16 +1474,18 @@ function onDown(cx, cy, id) {
   Audio_.init();
   const b = hitButton(cx, cy);
   if (b) { Audio_.click(); b.action(); return; }
-  if (S.screen === 'play' && !stick.active) {
-    stick.active = true; stick.id = id;
-    stick.ox = cx; stick.oy = cy;
-    moveKnob(cx, cy);
+  if (S.screen === 'play') {
+    const w = toWorld(cx, cy);
+    pointer.active = true; pointer.x = w.x; pointer.y = w.y; pointer.id = id;
   }
 }
 function onMove(cx, cy, id) {
-  if (stick.active && stick.id === id) moveKnob(cx, cy);
+  if (S.screen === 'play' && pointer.active && (pointer.id === id || id == null)) {
+    const w = toWorld(cx, cy);
+    pointer.x = w.x; pointer.y = w.y;
+  }
 }
-function onUp(id) { if (stick.active && stick.id === id) resetStick(); }
+function onUp(id) { if (pointer.id === id || id == null) { pointer.active = false; pointer.id = null; } }
 
 canvas.addEventListener('touchstart', e => { e.preventDefault(); for (const t of e.changedTouches) onDown(t.clientX, t.clientY, t.identifier); }, { passive: false });
 canvas.addEventListener('touchmove', e => { e.preventDefault(); for (const t of e.changedTouches) onMove(t.clientX, t.clientY, t.identifier); }, { passive: false });
@@ -1517,21 +1498,10 @@ window.addEventListener('mouseup', e => { if (mouseDown) { mouseDown = false; on
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('dblclick', e => e.preventDefault());
 document.addEventListener('contextmenu', e => e.preventDefault());
-const MOVE_KEYS = ['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'];
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape' || e.key === 'p') { if (S.screen === 'play') S.screen = 'pause'; else if (S.screen === 'pause') S.screen = 'play'; }
-  const k = (e.key || '').toLowerCase();
-  if (MOVE_KEYS.includes(k)) { keys[k] = true; if (S.screen === 'play') e.preventDefault(); }
 });
-window.addEventListener('keyup', e => { keys[(e.key || '').toLowerCase()] = false; });
-window.addEventListener('blur', () => { for (const k of MOVE_KEYS) keys[k] = false; resetStick(); });
-function keyVector() {
-  let x = (keys.arrowright || keys.d ? 1 : 0) - (keys.arrowleft || keys.a ? 1 : 0);
-  let y = (keys.arrowdown || keys.s ? 1 : 0) - (keys.arrowup || keys.w ? 1 : 0);
-  const d = Math.hypot(x, y);
-  return d > 0 ? { x: x / d, y: y / d, on: true } : { x: 0, y: 0, on: false };
-}
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'play') { S.screen = 'pause'; resetStick(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.screen === 'play') { S.screen = 'pause'; pointer.active = false; } });
 
 // ---------- update ----------
 function update(dt) {
@@ -1559,28 +1529,21 @@ function update(dt) {
   const p = S.player;
   const ww = worldW(), wh = worldH();
 
-  // player movement: floating joystick (or WASD / arrows). Speed follows how far the knob is pushed.
+  // player movement: smooth steering toward finger
   p.size = lerp(p.size, p.targetSize, 1 - Math.exp(-dt * 3));
-  const topSpeed = 250 + p.size * 0.6;
-  let ix = 0, iy = 0, driving = false, dashing = false;
-  if (stick.active) {
-    ix = stick.x; iy = stick.y; driving = stick.mag > STICK_DEAD; dashing = driving && stick.dash;
-  } else {
-    const kv = keyVector();
-    if (kv.on) { ix = kv.x; iy = kv.y; driving = true; }
-  }
-  if (driving) {
-    const boost = dashing ? 1.4 : 1;
-    const dvx = ix * topSpeed * boost, dvy = iy * topSpeed * boost;
-    const k = 1 - Math.exp(-dt * 6);
+  const maxSpeed = 250 + p.size * 0.6;
+  if (pointer.active) {
+    const dx = pointer.x - p.x, dy = pointer.y - p.y;
+    const d = Math.hypot(dx, dy);
+    const slow = Math.max(18, p.size * 0.45);
+    const want = maxSpeed * clamp(d / slow, 0, 1);
+    const dvx = d > 0.01 ? dx / d * want : 0, dvy = d > 0.01 ? dy / d * want : 0;
+    const k = 1 - Math.exp(-dt * 7);
     p.vx += (dvx - p.vx) * k; p.vy += (dvy - p.vy) * k;
   } else {
-    // glide to a stop over ~0.4 s
-    const k = Math.exp(-dt * 8);
-    p.vx *= k; p.vy *= k;
-    if (Math.hypot(p.vx, p.vy) < 2) { p.vx = 0; p.vy = 0; }
+    const k = 1 - Math.exp(-dt * 3);
+    p.vx += (0 - p.vx) * k; p.vy += (0 - p.vy) * k;
   }
-  p.dash = dashing;
   p.x += p.vx * dt; p.y += p.vy * dt;
   const m = p.size * 0.5;
   const top = 34 + safe.t / U + p.size * 0.3, bot = wh - 20 - safe.b / U - p.size * 0.25;
@@ -1596,14 +1559,6 @@ function update(dt) {
   p.chomp = Math.max(0, p.chomp - dt * 4);
   p.invuln = Math.max(0, p.invuln - dt);
   p.bubbleT -= dt;
-  if (p.dash && spd > 60) {
-    p.dashT = (p.dashT || 0) - dt;
-    if (p.dashT <= 0) {
-      p.dashT = 0.035;
-      const bx = p.x - p.face * p.size * 0.5, by = p.y + rand(-p.size * 0.15, p.size * 0.15);
-      S.particles.push({ x: bx, y: by, vx: -p.vx * 0.12 + rand(-8, 8), vy: -p.vy * 0.12 + rand(-8, 8) - 6, r: rand(1.8, 4), t: 0.55, max: 0.55, bubble: true });
-    }
-  }
   if (p.bubbleT <= 0 && spd > 30) { p.bubbleT = rand(0.25, 0.6); S.particles.push({ x: p.x - p.face * p.size * 0.45, y: p.y + rand(-3, 3), vx: -p.face * 10, vy: -18, r: rand(1.5, 3.5), t: 0.9, max: 0.9, bubble: true }); }
 
   // combo
@@ -1784,7 +1739,7 @@ function drawHUD() {
   ctx.restore();
   // buttons
   const bs = clamp(40 * U, 36, 52);
-  iconButton('pause', right - bs, top, bs, () => { S.screen = 'pause'; resetStick(); });
+  iconButton('pause', right - bs, top, bs, () => { S.screen = 'pause'; pointer.active = false; });
   iconButton(muted ? 'muted' : 'sound', right - bs * 2 - 10, top, bs, () => { muted = !muted; store.set('muted', muted); });
   // combo
   if (S.combo > 1) {
@@ -1855,49 +1810,7 @@ function drawPlayer() {
   ctx.translate(p.x * U, p.y * U);
   if (p.face < 0) ctx.scale(-1, 1);
   ctx.rotate(p.tilt * p.face);
-  if (p.dash) {
-    // subtle speed streaks trailing behind
-    ctx.save();
-    ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.2, p.size * 0.035) * U;
-    for (let i = -1; i <= 1; i++) {
-      const yy = i * p.size * 0.16 * U, x0 = -p.size * (0.48 + Math.abs(i) * 0.08) * U;
-      const len = p.size * (i === 0 ? 0.55 : 0.38) * U * (0.85 + 0.15 * Math.sin(S.time * 30 + i));
-      const g = ctx.createLinearGradient(x0, 0, x0 - len, 0);
-      g.addColorStop(0, 'rgba(236,240,232,0.55)'); g.addColorStop(1, 'rgba(236,240,232,0)');
-      ctx.strokeStyle = g; ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x0 - len, yy); ctx.stroke();
-    }
-    ctx.restore();
-  }
   drawFish(ctx, PLAYER, p.size * U, { tail: p.tail, chomp: p.chomp, bigEye: true });
-  ctx.restore();
-}
-
-function drawJoystick() {
-  if (!stick.active || S.screen !== 'play') return;
-  const R = STICK_R, kr = R * 0.42;
-  ctx.save();
-  // base: soft slate disc with a muted cream rim
-  ctx.beginPath(); ctx.arc(stick.ox, stick.oy, R, 0, TAU);
-  ctx.fillStyle = 'rgba(22, 48, 62, 0.30)'; ctx.fill();
-  ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(241, 230, 200, 0.55)'; ctx.stroke();
-  ctx.beginPath(); ctx.arc(stick.ox, stick.oy, R * STICK_DASH, 0, TAU);
-  ctx.lineWidth = 1; ctx.strokeStyle = stick.dash ? 'rgba(226, 180, 106, 0.75)' : 'rgba(241, 230, 200, 0.22)'; ctx.stroke();
-  // direction ticks
-  ctx.strokeStyle = 'rgba(241, 230, 200, 0.35)'; ctx.lineWidth = 1.5;
-  for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI / 2;
-    ctx.beginPath(); ctx.moveTo(stick.ox + Math.cos(a) * R * 0.78, stick.oy + Math.sin(a) * R * 0.78);
-    ctx.lineTo(stick.ox + Math.cos(a) * R * 0.88, stick.oy + Math.sin(a) * R * 0.88); ctx.stroke();
-  }
-  // knob
-  const kx = stick.ox + stick.kx, ky = stick.oy + stick.ky;
-  ctx.shadowColor = 'rgba(0,0,0,0.3)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 2;
-  const g = ctx.createRadialGradient(kx - kr * 0.3, ky - kr * 0.35, kr * 0.1, kx, ky, kr);
-  if (stick.dash) { g.addColorStop(0, 'rgba(246, 226, 180, 0.85)'); g.addColorStop(1, 'rgba(206, 164, 96, 0.75)'); }
-  else { g.addColorStop(0, 'rgba(244, 238, 222, 0.80)'); g.addColorStop(1, 'rgba(176, 190, 188, 0.65)'); }
-  ctx.beginPath(); ctx.arc(kx, ky, kr, 0, TAU); ctx.fillStyle = g; ctx.fill();
-  ctx.shadowColor = 'transparent';
-  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(241, 230, 200, 0.8)'; ctx.stroke();
   ctx.restore();
 }
 
@@ -1974,7 +1887,7 @@ function drawTitle() {
   y += bh + 18 * U;
   const unlocked = progress.unlocked;
   text('Levels unlocked: ' + unlocked + ' / ' + LEVELS.length + '     Endless best: ' + endlessBest, cx, y, clamp(15 * U, 12, 20), '#fff', 'center', 700, 'rgba(5,40,85,0.7)');
-  text('Touch and drag anywhere to swim. Eat fish smaller than you!', cx, H - safe.b - 22 * U, clamp(15 * U, 12, 20), '#e6f4ff', 'center', 700, 'rgba(5,40,85,0.7)');
+  text('Swim toward your finger. Eat fish smaller than you!', cx, H - safe.b - 22 * U, clamp(15 * U, 12, 20), '#e6f4ff', 'center', 700, 'rgba(5,40,85,0.7)');
   const bs = clamp(40 * U, 36, 52);
   iconButton(muted ? 'muted' : 'sound', W - safe.r - bs - 10, safe.t + 8, bs, () => { muted = !muted; store.set('muted', muted); });
 }
@@ -2086,7 +1999,6 @@ function render() {
   drawParticles();
   drawWarnings();
   drawHUD();
-  drawJoystick();
   drawBanner();
   if (S.time < 6 && S.screen === 'play' && S.mode === 'level' && S.level === 0) {
     ctx.save(); ctx.globalAlpha = clamp(6 - S.time, 0, 1);
@@ -2119,5 +2031,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 // debug/testing hook
-window.__frenzie = { S, startLevel, startEndless, SPECIES, LEVELS, relation, stick, resetStick };
+window.__frenzie = { S, startLevel, startEndless, SPECIES, LEVELS, relation };
 })();
