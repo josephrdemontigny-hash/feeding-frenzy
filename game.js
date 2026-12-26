@@ -1239,11 +1239,27 @@ function relation(f) {
   return 'same';
 }
 
+// v8: later levels list species that are bigger than the player can ever be
+// (player tops out at 84 in levels), so whole pools were larger than the player
+// and killed it. Scale a level pool down, keeping the species' relative sizes,
+// so the biggest fish in the pool is about the player's size: most are edible,
+// the biggest are a bump at most, and only the warned boss predators are a threat.
+function levelPoolFit() {
+  if (S.mode !== 'level' || !S.player) return 1;
+  const pool = LEVELS[S.level].pools[clamp(S.stage, 1, 3) - 1];
+  let maxS = 0;
+  for (const k of pool) maxS = Math.max(maxS, SPECIES[k].size);
+  const ps = S.player.targetSize || S.player.size;
+  const targetMax = ps * 0.98;
+  return maxS > targetMax ? targetMax / maxS : 1;
+}
+
 function spawnFish(key, opts) {
   opts = opts || {};
   const sp = SPECIES[key];
   const fromLeft = opts.fromLeft != null ? opts.fromLeft : Math.random() < 0.5;
-  const size = sp.size * (opts.scale || rand(0.92, 1.08));
+  const fit = (!opts.charge && !opts.ediblePred && opts.scale == null) ? levelPoolFit() : 1;
+  const size = sp.size * (opts.scale || rand(0.92, 1.08)) * fit;
   const ww = worldW(), wh = worldH();
   const margin = size * 1.2;
   const f = {
