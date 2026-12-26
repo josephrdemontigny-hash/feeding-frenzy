@@ -1594,12 +1594,12 @@ function update(dt) {
     // small fish flee when player is close
     if (rel === 'eat' && !f.charge) {
       const dx = f.x - p.x, dy = f.y - p.y, d = Math.hypot(dx, dy);
-      const fear = 90 + p.size;
+      const fear = 60 + p.size * 0.6;
       if (d < fear && p.invuln <= 0.0) {
         f.flee = 1;
         const away = d > 0.1 ? dx / d : f.dir;
-        vx = away * f.speed * 1.9;
-        vy += (d > 0.1 ? dy / d : 0) * f.speed * 1.2;
+        vx = away * f.speed * 1.15;
+        vy += (d > 0.1 ? dy / d : 0) * f.speed * 0.5;
         if (Math.abs(away) > 0.3) f.dir = away > 0 ? 1 : -1;
       } else f.flee = 0;
     }
