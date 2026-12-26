@@ -1228,6 +1228,50 @@ function worldH() { return H / U; }
 
 function playerSize() { return S.player.size; }
 
+// ---------- v9: on-screen fish scale ----------
+// All fish (player, prey, bosses, endless) are drawn at FISH_SCALE of their v8 size so
+// there is more open water to dodge through. Logical sizes are unchanged, so the
+// eat/danger thresholds, growth and the movement formulas behave exactly as in v8,
+// and speeds are in the same world units, so the felt speed is unchanged.
+const FISH_SCALE = 0.7;
+// Endless keeps growing past 224 (x1.12 per stage). Once the player would be drawn
+// longer than this fraction of the shorter screen side, everything shrinks together
+// (same factor for every fish, so size relationships stay the same).
+const MAX_PLAYER_DRAW = 0.5;
+function fishScale() {
+  let s = FISH_SCALE;
+  const p = S.player;
+  if (p && S.screen !== 'title' && S.screen !== 'levels') {
+    const ps = Math.max(p.size, p.targetSize || 0);
+    const lim = Math.min(worldW(), worldH()) * MAX_PLAYER_DRAW;
+    if (ps * s > lim) s = lim / ps;
+  }
+  return s;
+}
+// Half-height and half-length of the drawn body, as a fraction of body length.
+const BODY_HALF = { plankton: [0.13, 0.45], flat: [0.24, 0.47], puffer: [0.34, 0.40] };
+function bodyHalf(sp) {
+  const a = sp.art;
+  if (BODY_HALF[sp.shape]) return BODY_HALF[sp.shape];
+  let h = 0;
+  if (a && a.prof) for (const q of a.prof) h = Math.max(h, q[1]);
+  return [h || 0.15, 0.5];
+}
+// Ellipse-vs-ellipse contact test in world units, using the drawn size.
+// Each fish is an axis-aligned ellipse around its drawn body (long horizontally,
+// short vertically). kx/ky scale the ellipses: danger is slightly forgiving,
+// eating stays a little generous.
+function bodiesTouch(f, kx, ky) {
+  const p = S.player;
+  const sc = fishScale();
+  const ps = p.size * sc, fs = f.size * sc;
+  const [ph, pl] = bodyHalf(PLAYER), [fh, fl] = bodyHalf(f.sp);
+  const rx = (pl * ps + fl * fs) * kx;
+  const ry = (ph * ps + fh * fs) * ky;
+  const dx = (f.x - p.x) / rx, dy = (f.y - p.y) / ry;
+  return dx * dx + dy * dy < 1;
+}
+
 function sizeOf(f) { return f.size; }
 
 function relation(f) {
@@ -1561,8 +1605,10 @@ function update(dt) {
     p.vx += (0 - p.vx) * k; p.vy += (0 - p.vy) * k;
   }
   p.x += p.vx * dt; p.y += p.vy * dt;
-  const m = p.size * 0.5;
-  const top = 34 + safe.t / U + p.size * 0.3, bot = wh - 20 - safe.b / U - p.size * 0.25;
+  // v9: edges follow the drawn size, so the smaller fish can still tuck right into the corners to dodge
+  const vs = p.size * fishScale();
+  const m = vs * 0.5;
+  const top = 34 + safe.t / U + vs * 0.3, bot = wh - 20 - safe.b / U - vs * 0.25;
   if (p.x < m) { p.x = m; p.vx = Math.max(0, p.vx); }
   if (p.x > ww - m) { p.x = ww - m; p.vx = Math.min(0, p.vx); }
   if (p.y < top) { p.y = top; p.vy = Math.max(0, p.vy); }
@@ -1643,8 +1689,13 @@ function update(dt) {
     // collisions with player
     if (!f.dead) {
       const dx = f.x - p.x, dy = f.y - p.y;
-      const rr = p.size * 0.42 + f.size * 0.36;
-      if (dx * dx + dy * dy < rr * rr) {
+      // v9: eating keeps v8's reach in world units (the fish are drawn smaller, so the
+      // drawn-body test made food much harder to catch). Danger and bumps use the
+      // stricter body-shaped ellipse on the drawn size (boss charges included).
+      let touching;
+      if (rel === 'eat') { const rr = p.size * 0.42 + f.size * 0.36; touching = dx * dx + dy * dy < rr * rr; }
+      else touching = bodiesTouch(f, 0.92, 0.85);
+      if (touching) {
         if (rel === 'eat') eat(f);
         else if (rel === 'danger') { if (p.invuln <= 0) hurt(); }
         else {
@@ -1790,7 +1841,7 @@ function drawWarnings() {
 
 function drawFishEntity(f) {
   const rel = S.screen === 'play' ? relation(f) : 'same';
-  const L = f.size * U;
+  const L = f.size * U * fishScale();
   ctx.save();
   ctx.translate(f.x * U, f.y * U);
   // indicators: subtle soft rings
@@ -1816,7 +1867,7 @@ function drawFishEntity(f) {
   ctx.rotate(f.tilt || 0);
   drawFish(ctx, f.sp, L, { tail: f.tail, blink: f.blink > 0, chomp: rel === 'danger' && S.screen === 'play' ? 0.35 : 0 });
   ctx.restore();
-  if (f.ediblePred && S.screen === 'play') text('BONUS', f.x * U, (f.y - f.size * 0.55) * U, 12 * U, '#f0d79a', 'center', 800, 'rgba(20,40,50,0.8)');
+  if (f.ediblePred && S.screen === 'play') text('BONUS', f.x * U, (f.y - f.size * fishScale() * 0.55) * U, 12 * U, '#f0d79a', 'center', 800, 'rgba(20,40,50,0.8)');
 }
 
 function drawPlayer() {
@@ -1826,7 +1877,7 @@ function drawPlayer() {
   ctx.translate(p.x * U, p.y * U);
   if (p.face < 0) ctx.scale(-1, 1);
   ctx.rotate(p.tilt * p.face);
-  drawFish(ctx, PLAYER, p.size * U, { tail: p.tail, chomp: p.chomp, bigEye: true });
+  drawFish(ctx, PLAYER, p.size * U * fishScale(), { tail: p.tail, chomp: p.chomp, bigEye: true });
   ctx.restore();
 }
 
@@ -2047,5 +2098,5 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 
 // debug/testing hook
-window.__frenzie = { S, startLevel, startEndless, SPECIES, LEVELS, relation };
+window.__frenzie = { S, startLevel, startEndless, SPECIES, LEVELS, relation, bodiesTouch, fishScale, bodyHalf, get U() { return U; } };
 })();
