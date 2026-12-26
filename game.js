@@ -1461,8 +1461,8 @@ function hurt() {
 // ---------- input: floating joystick ----------
 // The stick lives in CSS px. Touching down anywhere in the play area (not on a HUD button)
 // centres the base under the thumb; the knob follows the drag, clamped to the base radius.
-const STICK_R = 58;          // base radius, CSS px
-const STICK_DEAD = 0.14;     // dead zone fraction
+const STICK_R = 75;          // base radius, CSS px
+const STICK_DEAD = 0.18;     // dead zone fraction
 const STICK_DASH = 0.90;     // push past this fraction for the dash boost
 const stick = { active: false, id: null, ox: 0, oy: 0, kx: 0, ky: 0, x: 0, y: 0, mag: 0, dash: false };
 const keys = {};
@@ -1476,7 +1476,7 @@ function moveKnob(cx, cy) {
   stick.kx = dx; stick.ky = dy;
   stick.mag = Math.min(1, d / STICK_R);
   if (stick.mag > STICK_DEAD) {
-    const t = (stick.mag - STICK_DEAD) / (1 - STICK_DEAD);
+    const t = Math.pow((stick.mag - STICK_DEAD) / (1 - STICK_DEAD), 1.6);
     const cd = Math.hypot(dx, dy) || 1; // dx, dy are clamped, so normalise by their own length
     stick.x = dx / cd * t; stick.y = dy / cd * t;
   } else { stick.x = 0; stick.y = 0; }
@@ -1561,7 +1561,7 @@ function update(dt) {
 
   // player movement: floating joystick (or WASD / arrows). Speed follows how far the knob is pushed.
   p.size = lerp(p.size, p.targetSize, 1 - Math.exp(-dt * 3));
-  const topSpeed = 450 * (0.92 + 0.08 * p.size / STAGE_SIZE[0]);
+  const topSpeed = 250 + p.size * 0.6;
   let ix = 0, iy = 0, driving = false, dashing = false;
   if (stick.active) {
     ix = stick.x; iy = stick.y; driving = stick.mag > STICK_DEAD; dashing = driving && stick.dash;
@@ -1570,9 +1570,9 @@ function update(dt) {
     if (kv.on) { ix = kv.x; iy = kv.y; driving = true; }
   }
   if (driving) {
-    const boost = dashing ? 1.5 : 1;
+    const boost = dashing ? 1.4 : 1;
     const dvx = ix * topSpeed * boost, dvy = iy * topSpeed * boost;
-    const k = 1 - Math.exp(-dt * 12);
+    const k = 1 - Math.exp(-dt * 6);
     p.vx += (dvx - p.vx) * k; p.vy += (dvy - p.vy) * k;
   } else {
     // glide to a stop over ~0.4 s
