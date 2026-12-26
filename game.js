@@ -1531,14 +1531,14 @@ function update(dt) {
 
   // player movement: smooth steering toward finger
   p.size = lerp(p.size, p.targetSize, 1 - Math.exp(-dt * 3));
-  const maxSpeed = 250 + p.size * 0.6;
+  const maxSpeed = 950 + p.size * 1.5;
   if (pointer.active) {
     const dx = pointer.x - p.x, dy = pointer.y - p.y;
     const d = Math.hypot(dx, dy);
-    const slow = Math.max(18, p.size * 0.45);
+    const slow = Math.max(40, p.size * 0.7);
     const want = maxSpeed * clamp(d / slow, 0, 1);
     const dvx = d > 0.01 ? dx / d * want : 0, dvy = d > 0.01 ? dy / d * want : 0;
-    const k = 1 - Math.exp(-dt * 7);
+    const k = 1 - Math.exp(-dt * 20);
     p.vx += (dvx - p.vx) * k; p.vy += (dvy - p.vy) * k;
   } else {
     const k = 1 - Math.exp(-dt * 3);
